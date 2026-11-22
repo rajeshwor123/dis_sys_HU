@@ -78,7 +78,10 @@ class RaftNode:
 
         return True, last_index
 
-    async def append_message(self, command_json):
+    async def append_message(self, command_json):        
+        ## if self.state.role != NodeRole.LEADER:
+        ##    return False
+
         index = self.log_store.get_last_index() + 1
 
         entry = LogEntry(
