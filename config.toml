@@ -1,0 +1,16 @@
+[node]
+id = "A"
+host = "0.0.0.0"
+port = 9000
+
+[peers.A]
+host = "PUBLIC_IP"
+port = 9000
+
+[peers.B]
+host = "PUBLIC_IP"
+port = 9000
+
+[peers.C]
+host = "PUBLIC_IP"
+port = 9000

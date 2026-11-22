@@ -1,3 +1,7 @@
+# CLI
+rich>=13.7
+
+# gRPC 
 grpcio
 grpcio-tools
 protobuf

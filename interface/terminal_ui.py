@@ -1,0 +1,126 @@
+
+from rich.console import Console
+from rich.layout import Layout
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+from rich.live import Live
+from rich.box import ROUNDED
+import threading
+import time
+
+
+class TerminalUI:
+    def __init__(self, chat_service):
+        self.chat = chat_service
+        self.console = Console()
+
+    def render_users(self):
+        table = Table(
+            show_header=False,
+            box=None,
+            expand=True,
+            padding=(1, 1),
+        )
+
+        table.add_column("Node", ratio=1)
+        table.add_column("Status", justify="right")
+
+        for user in self.chat.get_users():
+            if user["status"] == "ONLINE":
+                status = "[bold green]● Online[/bold green]"
+            else:
+                status = "[bold red]● Offline[/bold red]"
+
+            table.add_row(
+                f"[bold white]Node {user['id']}[/bold white]",
+                status,
+            )
+
+        return Panel(
+            table,
+            border_style="cyan",
+            box=ROUNDED,
+        )
+
+    def render_chat(self):
+        output = Text()
+        messages = self.chat.get_messages()
+        local_node_id = self.chat.raft_node.state.node_id
+
+        for message in messages[-8:]:
+            sender = message["sender"]
+            content = message["content"]
+
+            if sender == local_node_id:
+                output.append(
+                    "  You\n",
+                    style="bold cyan",
+                )
+            else:
+                output.append(
+                    f"  Node {sender}\n",
+                    style="bold green",
+                )
+
+            output.append(
+                f"  {content}\n\n",
+                style="white",
+            )
+
+        return Panel(
+            output,
+            border_style="cyan",
+            box=ROUNDED,
+            padding=(1, 2),
+        )
+
+
+    def render(self):
+        layout = Layout()
+        layout.split_row(
+
+            Layout(
+                self.render_users(),
+                name="users",
+                ratio=1,
+                minimum_size=20,
+            ),
+
+            Layout(
+                self.render_chat(),
+                name="chat",
+                ratio=4,
+            ),
+        )
+        return layout
+
+
+    def run(self):
+        with Live(
+            self.render(),
+            console=self.console,
+            screen=True,
+            refresh_per_second=4,
+        ) as live:
+            stop_refresh = threading.Event()
+
+            def refresh_live_view():
+                while not stop_refresh.is_set():
+                    live.update(self.render())
+                    time.sleep(0.25)
+
+            refresh_thread = threading.Thread(
+                target=refresh_live_view,
+                name="terminal-ui-refresh",
+                daemon=True,
+            )
+            refresh_thread.start()
+
+            while True:
+                message = self.console.input("  Message: ")
+                if message.strip().lower() in {"quit", "exit"}:
+                    stop_refresh.set()
+                    break
+                self.chat.send_message(message)
+                live.update(self.render())
