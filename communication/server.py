@@ -21,7 +21,7 @@ class RaftServicer(raft_pb2_grpc.RaftServiceServicer):
         )
 
 
-async def start_server(raft_node, port):
+async def start_server(raft_node, port, host="0.0.0.0"):
     server = grpc.aio.server()
 
     raft_pb2_grpc.add_RaftServiceServicer_to_server(
@@ -29,7 +29,7 @@ async def start_server(raft_node, port):
         server
     )
 
-    server.add_insecure_port(f"[::]:{port}")
+    server.add_insecure_port(f"{host}:{port}")
 
     await server.start()
 
