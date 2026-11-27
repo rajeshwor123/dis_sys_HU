@@ -136,6 +136,6 @@ class ElectionTimer:
                 # A reset occurred, so restart the countdown i.e continue the loop
                 if self._generation != generation:
                     continue
-
+                
             # Timeout expired. Execute the election callback.
             self.on_timeout()

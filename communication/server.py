@@ -20,6 +20,21 @@ class RaftServicer(raft_pb2_grpc.RaftServiceServicer):
             match_index=match_index
         )
 
+    async def RequestVote(self, request, context):
+        """
+        When the node starts the election, 
+        the vote request rpc is calling this function.
+
+        Asks the node to handel the vote request.
+        """
+        response = self.raft_node.handle_vote_request(request)
+
+        print(
+            f"Vote response: term={response.term}, "
+            f"vote_granted={response.vote_granted}"
+        )
+
+        return response
 
 async def start_server(raft_node, port, host="0.0.0.0"):
     server = grpc.aio.server()
@@ -37,5 +52,10 @@ async def start_server(raft_node, port, host="0.0.0.0"):
         f"Node {raft_node.state.node_id}"
         f"running on port {port}"
     )
+
+    # TODO: Starting the timer for the node is tricky. I would like the node to be able to 
+    # do it after starting the server and grpc is ready in main() but it's not possible after wait_for_termination()
+    # is called so may be we will change it once we start writing main() 
+    raft_node.timer_start()
 
     await server.wait_for_termination()

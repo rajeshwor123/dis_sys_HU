@@ -1,68 +1,85 @@
-from raft.node_state import NodeState
-from raft.leader_election.message import VoteRequestPayload
+from raft.state import NodeRole
+from communication import raft_pb2
+import grpc
 
 
 class Election:
 
-    def __init__(self, node, transport):
+    def __init__(self, node, peers, stubs, req_timeout = 0.5):
+        """
+        peers is a dict: {str node_id: str address}
+        stubs are the grpc objects with which we can do
+        rpc to other nodes.
+        """
         self.node = node
-        self.transport = transport
-        self.cluster_size = len(self.transport.cluster_nodes)
+        self.peers = peers
+        self.stubs = stubs
+        self.cluster_size = len(self.peers)
+        self.req_timeout = req_timeout
 
-    def start_election(self):
+    async def start_election(self):
+        """
+        Logic for requesting vote
+        """
+        # clear knowledge of previous leader
+        self.node.state.leader_id = None
 
         # Increment the current term.
-        self.node.current_term += 1
+        self.node.state.current_term += 1
 
         # Become a candidate.
-        self.node.state = NodeState.CANDIDATE
+        self.node.state.role = NodeRole.CANDIDATE
 
         # Vote for itself.
-        self.node.voted_for = self.node.node_id
+        self.node.state.voted_for = self.node.state.node_id
 
         # Count our own vote.
         votes_received = 1
 
         print(
-            f"Node {self.node.node_id} started an election "
-            f"for term {self.node.current_term}"
+            f"Node {self.node.state.node_id} started an election "
+            f"for term {self.node.state.current_term}"
         )
 
-        # Create a RequestVote message for this election.
-        request = VoteRequestPayload(
-            term=self.node.current_term,
-            candidate_id=self.node.node_id
-        )
+        # using grpc generated module create request payload
+        # the structure of the request payload is written in the proto file
+        request = raft_pb2.VoteRequest(
+            term=self.node.state.current_term,
+            candidate_id=str(self.node.state.node_id)
+            )
 
         # Request votes from every other node.
-        for target_id in self.transport.cluster_nodes:
+        for target_id in self.peers:
 
             # Skip ourselves because we already voted for ourselves.
-            if target_id == self.node.node_id:
+            if target_id == str(self.node.state.node_id):
                 continue
 
-            # give the request to the transport handler along with our id
-            # the response should be RequestVoteResponse class
-            response = self.transport.send_request_vote(
-                target_id = target_id,
-                request = request 
-            )
+            # using grpc now we call the RequestVote procedure directly on the remote node
+            try:
+                response = await self.stubs[target_id].RequestVote( request, timeout=0.5)
+
+            except grpc.aio.AioRpcError as error:
+                print(f"RequestVote to {target_id} failed: {error.code()}")
+                continue
 
             # Check whether the receiver has a newer term
             # in this case the vote will have been rejected and 
             # the node will also have sent higher term value in response
-            if response.term > self.node.current_term:
+            if response.term > self.node.state.current_term:
                 # Update our term and step down to follower
                 # this node stays quite and the timeout of the higer term node will
                 # make it start it's own election
-                self.node.current_term = response.term
-                self.node.voted_for = None
-                self.node.state = NodeState.FOLLOWER
+                self.node.state.current_term = response.term
+                self.node.state.voted_for = None
+                self.node.state.leader_id = None
+                self.node.state.role = NodeRole.FOLLOWER
 
                 print(
-                    f"Node {self.node.node_id} discovered a higher term. "
-                    "Stepping down to FOLLOWER."
+                    f"Node {self.node.state.node_id} discovered a higher term. "
+                    "Stepping down to FOLLOWER.\n\n"
                 )
+                self.state.election_in_progress = False
                 return
 
             # Count the vote if it was granted.
@@ -75,15 +92,18 @@ class Election:
         if votes_received >= majority:
 
             # Become leader after receiving a majority.
-            self.node.state = NodeState.LEADER
+            self.node.state.role = NodeRole.LEADER
 
             print(
-                f"Node {self.node.node_id} became LEADER "
-                f"for term {self.node.current_term}"
+                f"Node {self.node.state.node_id} became LEADER "
+                f"for term {self.node.state.current_term} \n\n"
             )
 
         else:
             print(
-                f"Node {self.node.node_id} failed to get a majority. "
-                f"Votes: {votes_received}/{self.cluster_size}"
+                f"Node {self.node.state.node_id} failed to get a majority. "
+                f"Votes: {votes_received}/{self.cluster_size}\n\n"
             )
+
+        self.node.state.election_in_progress = False
+        return

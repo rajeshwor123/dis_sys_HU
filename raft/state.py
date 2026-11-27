@@ -16,6 +16,8 @@ class RaftState:
     role: NodeRole = NodeRole.FOLLOWER
     leader_id: str | None = None
 
+    election_in_progress: bool = False
+
     commit_index: int = 0
     last_applied: int = 0
 
