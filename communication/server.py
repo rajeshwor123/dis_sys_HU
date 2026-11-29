@@ -7,16 +7,18 @@ class RaftServicer(raft_pb2_grpc.RaftServiceServicer):
         self.raft_node=raft_node
 
     async def AppendEntries(self, request, context):
-        print(f"Received AppendEntries from {request.leader_id}")
-        print(f"Entries received: {len(request.entries)}")
+        if request.entries:
+            print(f"Received AppendEntries from {request.leader_id}")
+            print(f"Entries received: {len(request.entries)}")
 
         success, match_index=self.raft_node.handle_append_entries(request)
 
-        print(f"AppendEntries result: success={success}, match_index={match_index}")
+        if request.entries or not success:
+            print(f"AppendEntries result: success={success}, match_index={match_index}")
 
         return raft_pb2.AppendEntriesResponse(
             term=self.raft_node.state.current_term,
-            success=True,
+            success=success,
             match_index=match_index
         )
 
@@ -36,6 +38,10 @@ class RaftServicer(raft_pb2_grpc.RaftServiceServicer):
 
         return response
 
+    async def SubmitChat(self, request, context):
+        accepted = await self.raft_node.append_message(request.command_json)
+        return raft_pb2.ChatResponse(accepted=accepted)
+
 async def start_server(raft_node, port, host="0.0.0.0"):
     server = grpc.aio.server()
 
@@ -46,16 +52,16 @@ async def start_server(raft_node, port, host="0.0.0.0"):
 
     server.add_insecure_port(f"{host}:{port}")
 
-    await server.start()
+    try:
+        await server.start()
 
-    print(
-        f"Node {raft_node.state.node_id}"
-        f"running on port {port}"
-    )
+        print(
+            f"Node {raft_node.state.node_id}"
+            f"running on port {port}"
+        )
 
-    # TODO: Starting the timer for the node is tricky. I would like the node to be able to 
-    # do it after starting the server and grpc is ready in main() but it's not possible after wait_for_termination()
-    # is called so may be we will change it once we start writing main() 
-    raft_node.timer_start()
-
-    await server.wait_for_termination()
+        raft_node.timer_start()
+        await server.wait_for_termination()
+    finally:
+        await raft_node.shutdown()
+        await server.stop(0)

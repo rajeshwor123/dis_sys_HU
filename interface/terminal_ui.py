@@ -75,10 +75,32 @@ class TerminalUI:
             padding=(1, 2),
         )
 
+    def render_cluster_status(self):
+        state = self.chat.raft_node.state
+        leader = f"Node {state.leader_id}" if state.leader_id else "Unknown"
+        status = Text()
+        status.append("Leader: ", style="bold")
+        status.append(leader, style="bold cyan")
+        status.append("    Term: ", style="bold")
+        status.append(str(state.current_term), style="bold yellow")
+
+        return Panel(
+            status,
+            border_style="magenta",
+            box=ROUNDED,
+        )
 
     def render(self):
         layout = Layout()
-        layout.split_row(
+        layout.split_column(
+            Layout(
+                self.render_cluster_status(),
+                name="cluster_status",
+                size=3,
+            ),
+            Layout(name="main"),
+        )
+        layout["main"].split_row(
 
             Layout(
                 self.render_users(),

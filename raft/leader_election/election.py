@@ -14,7 +14,7 @@ class Election:
         self.node = node
         self.peers = peers
         self.stubs = stubs
-        self.cluster_size = len(self.peers)
+        self.cluster_size = len(self.peers) + 1
         self.req_timeout = req_timeout
 
     async def start_election(self):
@@ -43,10 +43,22 @@ class Election:
 
         # using grpc generated module create request payload
         # the structure of the request payload is written in the proto file
+        last_log_index = (
+            self.node.log_store.get_last_index()
+            if self.node.log_store is not None
+            else 0
+        )
+        last_log_term = (
+            self.node.log_store.get_last_term()
+            if self.node.log_store is not None
+            else 0
+        )
         request = raft_pb2.VoteRequest(
             term=self.node.state.current_term,
-            candidate_id=str(self.node.state.node_id)
-            )
+            candidate_id=str(self.node.state.node_id),
+            last_log_index=last_log_index,
+            last_log_term=last_log_term,
+        )
 
         # Request votes from every other node.
         for target_id in self.peers:
@@ -70,16 +82,12 @@ class Election:
                 # Update our term and step down to follower
                 # this node stays quite and the timeout of the higer term node will
                 # make it start it's own election
-                self.node.state.current_term = response.term
-                self.node.state.voted_for = None
-                self.node.state.leader_id = None
-                self.node.state.role = NodeRole.FOLLOWER
+                self.node.state.become_follower(response.term)
 
                 print(
                     f"Node {self.node.state.node_id} discovered a higher term. "
                     "Stepping down to FOLLOWER.\n\n"
                 )
-                self.state.election_in_progress = False
                 return
 
             # Count the vote if it was granted.
@@ -92,7 +100,8 @@ class Election:
         if votes_received >= majority:
 
             # Become leader after receiving a majority.
-            self.node.state.role = NodeRole.LEADER
+            self.node.state.initialize_leader_state(last_log_index)
+            self.node.start_heartbeats()
 
             print(
                 f"Node {self.node.state.node_id} became LEADER "

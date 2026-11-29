@@ -25,6 +25,29 @@ class VoteRequest:
             self.node.state.role = NodeRole.FOLLOWER
             self.node.state.leader_id = None
 
+        last_log_index = (
+            self.node.log_store.get_last_index()
+            if self.node.log_store is not None
+            else 0
+        )
+        last_log_term = (
+            self.node.log_store.get_last_term()
+            if self.node.log_store is not None
+            else 0
+        )
+        candidate_is_up_to_date = (
+            request.last_log_term > last_log_term
+            or (
+                request.last_log_term == last_log_term
+                and request.last_log_index >= last_log_index
+            )
+        )
+        if not candidate_is_up_to_date:
+            return raft_pb2.VoteResponse(
+                term=self.node.state.current_term,
+                vote_granted=False,
+            )
+
         # Grant a vote if we havent already for this current term.
         # The rule one vote per candidate per term not one vote per term
         # which means if our vote never reached to the candidate and they comeback again asking for vote

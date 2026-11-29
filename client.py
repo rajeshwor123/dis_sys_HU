@@ -1,7 +1,5 @@
-
 import asyncio
-import os
-import threading
+import sys
 import tomllib
 from pathlib import Path
 
@@ -11,64 +9,82 @@ from communication.server import start_server
 from interface.terminal_ui import TerminalUI
 from raft.log_store import LogStore
 from raft.node import RaftNode
-from raft.replication import ReplicationManager
-
-def load_config(config_path=None):
-    path = Path(config_path) if config_path else Path(__file__).resolve().parent / "config.toml"
-    with path.open("rb") as config_file:
-        return tomllib.load(config_file)
 
 
-CONFIG = load_config()
-LOCAL_NODE = CONFIG["node"]
-NODE_ID = LOCAL_NODE["id"]
+def get_node_address(node_name: str) -> tuple[str, int]:
+    """Fetch IP address from config.toml"""
+    config_path = Path(__file__).resolve().with_name("config.toml")
+
+    with config_path.open("rb") as config_file:
+        config = tomllib.load(config_file)
+
+    node_config = config["peers"][node_name.upper()]
+    return node_config["host"].strip(), int(node_config["port"])
 
 
-def build_peers():
-    return {
-        peer_id: f"{settings['host']}:{settings['port']}"
-        for peer_id, settings in CONFIG["peers"].items()
-        if peer_id != NODE_ID
-    }
+def get_peer_addresses(node_name: str) -> dict[str, str]:
+    """Fetch peers IP addresses from config.toml"""
+    peers = {}
+
+    for name in ("A", "B", "C"):
+        if name != node_name.upper():
+            ip, port = get_node_address(name)
+            peers[name] = f"{ip}:{port}"
+
+    return peers
 
 
-async def run_node(raft_node, chat_service):
+async def main():
+    node_name = sys.argv[1].upper()
+    local_ip, local_port = get_node_address(node_name)
+    peers = get_peer_addresses(node_name)
+
+    network = RaftNetwork(peers)
+    data_directory = Path(__file__).resolve().parent / "data"
+    data_directory.mkdir(exist_ok=True)
+    log_store = LogStore(str(data_directory / f"{node_name}.db"))
+    node = RaftNode(node_name, network, log_store=log_store)
+
+    chat_service = ChatService(log_store, node, peers, network)
     chat_service.set_loop(asyncio.get_running_loop())
-    network = RaftNetwork(build_peers())
-    raft_node.replication = ReplicationManager(
-        raft_node.state,
-        raft_node.log_store,
-        network,
-    )
-    os.makedirs("data", exist_ok=True)
-
-    print(f"Starting {NODE_ID}")
-    print(f"Database: data/{NODE_ID}.db")
-    print(f"Peers: {build_peers()}")
-
-    port = int(LOCAL_NODE["port"])
-    host = LOCAL_NODE["host"]
-    await start_server(raft_node, port, host)
-
-
-def main():
-    peers = build_peers()
-    os.makedirs("data", exist_ok=True)
-    database_path = f"data/{NODE_ID}.db"
-    log_store = LogStore(database_path)
-    raft_node = RaftNode(NODE_ID, list(peers.keys()), log_store)
-
-    chat_service = ChatService(log_store, raft_node, peers)
-
-    node_thread = threading.Thread(
-        target=lambda: asyncio.run(run_node(raft_node, chat_service)),
-        name=f"raft-node-{NODE_ID}",
-        daemon=True,
-    )
-    node_thread.start()
-
     terminal_ui = TerminalUI(chat_service)
-    terminal_ui.run()
+
+    server_task = asyncio.create_task(
+        start_server(node, local_port, local_ip)
+    )
+    connection_task = asyncio.create_task(network.connect())
+    ui_task = asyncio.create_task(asyncio.to_thread(terminal_ui.run))
+
+    try:
+        watched_tasks = {server_task, connection_task, ui_task}
+        while not ui_task.done():
+            done, _ = await asyncio.wait(
+                watched_tasks,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+
+            if server_task in done:
+                server_task.result()
+                watched_tasks.remove(server_task)
+
+            if connection_task in done:
+                connection_task.result()
+                watched_tasks.remove(connection_task)
+
+        await ui_task
+    finally:
+        for task in (server_task, connection_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(
+            server_task,
+            connection_task,
+            return_exceptions=True,
+        )
+        await node.shutdown()
+        await network.close()
+        log_store.close()
+
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

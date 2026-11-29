@@ -4,6 +4,8 @@ from raft.log_entry import LogEntry
 from raft.leader_election.election_timer import ElectionTimer
 from raft.leader_election.election import Election
 from raft.leader_election.request_vote import VoteRequest
+from raft.heartbeat import Heartbeat
+from raft.replication import ReplicationManager
 
 class RaftNode:
     def __init__(self,
@@ -24,6 +26,12 @@ class RaftNode:
             peers = list(network.peers.keys())
         )
         self.log_store = log_store
+        self.replication = (
+            ReplicationManager(self.state, log_store, network)
+            if log_store is not None
+            else None
+        )
+        self.heartbeat = Heartbeat(self.state, self.replication)
 
         self.vote_request_handler = VoteRequest(self)
 
@@ -46,8 +54,6 @@ class RaftNode:
             min_timeout=min_timeout, 
             max_timeout=max_timeout
         )
-        # TODO: create the heartbeat module
-
         """ if node_id == "node1":
             self.state.role = NodeRole.LEADER
             self.state.current_term = 1
@@ -66,12 +72,9 @@ class RaftNode:
         if request.term < self.state.current_term:
             return False, self.log_store.get_last_index()
 
-        if request.term > self.state.current_term:
-            self.state.current_term = request.term
-            self.state.voted_for = None
-
-        self.state.role = self.state.role.FOLLOWER
+        self.state.become_follower(request.term)
         self.state.leader_id = request.leader_id
+        self.timer_reset()
 
         prev_index = request.prev_log_index
         prev_term = request.prev_log_term
@@ -108,17 +111,22 @@ class RaftNode:
         
         last_index = self.log_store.get_last_index()
 
-        self.state.commit_index = min(
-            request.leader_commit,
-            last_index
+        self.state.commit_index = max(
+            self.state.commit_index,
+            min(request.leader_commit, last_index),
         )
 
         return True, last_index
 
-    async def append_message(self, command_json):        
-        ## if self.state.role != NodeRole.LEADER:
-        ##    return False
+    async def append_message(self, command_json):
+        if (
+            self.state.role != NodeRole.LEADER
+            or self.log_store is None
+            or self.replication is None
+        ):
+            return False
 
+        term = self.state.current_term
         index = self.log_store.get_last_index() + 1
 
         entry = LogEntry(
@@ -129,10 +137,36 @@ class RaftNode:
 
         self.log_store.append(entry)
 
-        for peer in self.state.peers:
-            await self.replication.replicate_to_peer(peer)
+        results = await asyncio.gather(
+            *(
+                self.replication.replicate_to_peer(peer)
+                for peer in self.state.peers
+            )
+        )
 
+        if self.state.role != NodeRole.LEADER or self.state.current_term != term:
+            return False
+
+        successful_peers = [
+            peer
+            for peer, success in zip(self.state.peers, results)
+            if success
+        ]
+        majority = (len(self.state.peers) + 1) // 2 + 1
+        if len(successful_peers) + 1 < majority:
+            return False
+
+        self.state.commit_index = max(self.state.commit_index, index)
+        await asyncio.gather(
+            *(
+                self.replication.replicate_to_peer(peer)
+                for peer in successful_peers
+            )
+        )
         return True
+
+    def start_heartbeats(self):
+        self.heartbeat.start()
 
     def timer_start(self):
         """
@@ -156,6 +190,10 @@ class RaftNode:
         for the counter to ever stop.
         """
         self.election_timer.stop()
+
+    async def shutdown(self):
+        self.timer_stop()
+        await self.heartbeat.stop()
 
     def _handle_election_timeout(self):
         """

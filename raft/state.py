@@ -31,6 +31,15 @@ class RaftState:
         for peer in self.peers:
             self.next_index[peer] = last_log_index + 1
             self.match_index[peer] = 0
+
+    def become_follower(self, term: int):
+        if term > self.current_term:
+            self.current_term = term
+            self.voted_for = None
+
+        self.role = NodeRole.FOLLOWER
+        self.leader_id = None
+        self.election_in_progress = False
    
     def update_follower_progress(self, peer: str, match_index: int):
         self.match_index[peer] = max(
