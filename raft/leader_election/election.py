@@ -14,7 +14,7 @@ class Election:
         self.node = node
         self.peers = peers
         self.stubs = stubs
-        self.cluster_size = len(self.peers) + 1
+        self.cluster_size = len(self.peers)
         self.req_timeout = req_timeout
 
     async def start_election(self):
