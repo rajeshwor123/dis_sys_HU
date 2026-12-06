@@ -14,8 +14,43 @@ class LogStore:
                 command_json TEXT NOT NULL
             )
         """)
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS raft_metadata (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                current_term INTEGER NOT NULL,
+                voted_for TEXT
+            )
+        """)
+        self.connection.execute("""
+            INSERT OR IGNORE INTO raft_metadata
+            (singleton, current_term, voted_for)
+            VALUES (1, 0, NULL)
+        """)
 
         self.connection.commit()
+
+    def get_raft_state(self):
+        with self.lock:
+            row = self.connection.execute(
+                """
+                SELECT current_term, voted_for
+                FROM raft_metadata
+                WHERE singleton = 1
+                """
+            ).fetchone()
+
+        return row[0], row[1]
+
+    def save_raft_state(self, current_term, voted_for):
+        with self.lock, self.connection:
+            self.connection.execute(
+                """
+                INSERT OR REPLACE INTO raft_metadata
+                (singleton, current_term, voted_for)
+                VALUES (1, ?, ?)
+                """,
+                (current_term, voted_for),
+            )
 
     def append(self, entry: LogEntry):
         with self.lock:

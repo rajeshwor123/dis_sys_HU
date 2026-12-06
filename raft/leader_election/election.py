@@ -5,7 +5,7 @@ import grpc
 
 class Election:
 
-    def __init__(self, node, peers, stubs, req_timeout = 0.5):
+    def __init__(self, node, peers, stubs, req_timeout=1.0):
         """
         peers is a dict: {str node_id: str address}
         stubs are the grpc objects with which we can do
@@ -14,7 +14,7 @@ class Election:
         self.node = node
         self.peers = peers
         self.stubs = stubs
-        self.cluster_size = len(self.peers)
+        self.cluster_size = len(self.peers) + 1
         self.req_timeout = req_timeout
 
     async def start_election(self):
@@ -32,6 +32,7 @@ class Election:
 
         # Vote for itself.
         self.node.state.voted_for = self.node.state.node_id
+        self.node.persist_raft_state()
 
         # Count our own vote.
         votes_received = 1
@@ -69,7 +70,10 @@ class Election:
 
             # using grpc now we call the RequestVote procedure directly on the remote node
             try:
-                response = await self.stubs[target_id].RequestVote( request, timeout=0.5)
+                response = await self.stubs[target_id].RequestVote(
+                    request,
+                    timeout=self.req_timeout,
+                )
 
             except grpc.aio.AioRpcError as error:
                 print(f"RequestVote to {target_id} failed: {error.code()}")
@@ -83,6 +87,7 @@ class Election:
                 # this node stays quite and the timeout of the higer term node will
                 # make it start it's own election
                 self.node.state.become_follower(response.term)
+                self.node.persist_raft_state()
 
                 print(
                     f"Node {self.node.state.node_id} discovered a higher term. "
@@ -90,9 +95,21 @@ class Election:
                 )
                 return
 
+            if (
+                self.node.state.role != NodeRole.CANDIDATE
+                or self.node.state.current_term != request.term
+            ):
+                return
+
             # Count the vote if it was granted.
             if response.vote_granted:
                 votes_received += 1
+
+        if (
+            self.node.state.role != NodeRole.CANDIDATE
+            or self.node.state.current_term != request.term
+        ):
+            return
 
         # Calculate the number of votes required for a majority.
         majority = self.cluster_size // 2 + 1

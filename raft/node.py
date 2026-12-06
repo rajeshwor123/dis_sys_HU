@@ -14,7 +14,8 @@ class RaftNode:
         min_timeout=1, 
         max_timeout=5,
         peers = None,
-        log_store = None):
+        log_store = None,
+        req_timeout=1.0):
 
         self.state = RaftState(
             node_id = node_id,
@@ -26,6 +27,16 @@ class RaftNode:
             peers = list(network.peers.keys())
         )
         self.log_store = log_store
+        if self.log_store is not None:
+            current_term, voted_for = self.log_store.get_raft_state()
+            last_log_term = self.log_store.get_last_term()
+            if last_log_term > current_term:
+                current_term = last_log_term
+                voted_for = None
+            self.state.current_term = current_term
+            self.state.voted_for = voted_for
+            self.persist_raft_state()
+
         self.replication = (
             ReplicationManager(self.state, log_store, network)
             if log_store is not None
@@ -38,7 +49,8 @@ class RaftNode:
         # a node owns it's own election procedure
         self.election = Election(self, 
                         peers = network.peers, 
-                        stubs = network.stubs
+                        stubs = network.stubs,
+                        req_timeout=req_timeout,
                         )
         
         # this is for handling the election timeout election start function
@@ -72,7 +84,10 @@ class RaftNode:
         if request.term < self.state.current_term:
             return False, self.log_store.get_last_index()
 
+        previous_term = self.state.current_term
         self.state.become_follower(request.term)
+        if self.state.current_term > previous_term:
+            self.persist_raft_state()
         self.state.leader_id = request.leader_id
         self.timer_reset()
 
@@ -168,6 +183,13 @@ class RaftNode:
     def start_heartbeats(self):
         self.heartbeat.start()
 
+    def persist_raft_state(self):
+        if self.log_store is not None:
+            self.log_store.save_raft_state(
+                self.state.current_term,
+                self.state.voted_for,
+            )
+
     def timer_start(self):
         """
         Start the timer thread
@@ -215,16 +237,36 @@ class RaftNode:
 
         self.state.election_in_progress = True
 
-        asyncio.run_coroutine_threadsafe(
-            self.election.start_election(),
-            self.loop
-        )
+        coroutine = self.election.start_election()
+        try:
+            future = asyncio.run_coroutine_threadsafe(coroutine, self.loop)
+        except RuntimeError as error:
+            coroutine.close()
+            self.state.election_in_progress = False
+            print(f"Could not schedule election: {error}")
+            return
+
+        future.add_done_callback(self._handle_election_result)
+
+    def _handle_election_result(self, future):
+        if future.cancelled():
+            self.state.election_in_progress = False
+            return
+
+        error = future.exception()
+        if error is not None:
+            self.state.election_in_progress = False
+            print(
+                f"Node {self.state.node_id} election failed: {error!r}"
+            )
     
     def handle_vote_request(self, request):
         """
         The node receives a vote request payload
         """
-        return self.vote_request_handler.handle_vote_request(request)
+        response = self.vote_request_handler.handle_vote_request(request)
+        self.persist_raft_state()
+        return response
 
     async def start_election(self):
         """

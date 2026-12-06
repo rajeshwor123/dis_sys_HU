@@ -53,6 +53,10 @@ class ReplicationManager:
 
                 if response.term > self.state.current_term:
                     self.state.become_follower(response.term)
+                    self.log_store.save_raft_state(
+                        self.state.current_term,
+                        self.state.voted_for,
+                    )
                     return False
 
                 if self.state.role != NodeRole.LEADER:
