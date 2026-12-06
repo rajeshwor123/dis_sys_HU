@@ -7,7 +7,6 @@ from rich.text import Text
 from rich.live import Live
 from rich.box import ROUNDED
 import threading
-import time
 
 
 class TerminalUI:
@@ -124,13 +123,18 @@ class TerminalUI:
             console=self.console,
             screen=True,
             refresh_per_second=4,
+            auto_refresh=False,
         ) as live:
             stop_refresh = threading.Event()
+            pause_refresh = threading.Event()
+            refresh_lock = threading.Lock()
 
             def refresh_live_view():
                 while not stop_refresh.is_set():
-                    live.update(self.render())
-                    time.sleep(0.25)
+                    with refresh_lock:
+                        if not pause_refresh.is_set():
+                            live.update(self.render(), refresh=True)
+                    stop_refresh.wait(0.25)
 
             refresh_thread = threading.Thread(
                 target=refresh_live_view,
@@ -139,10 +143,21 @@ class TerminalUI:
             )
             refresh_thread.start()
 
-            while True:
-                message = self.console.input("  Message: ")
-                if message.strip().lower() in {"quit", "exit"}:
-                    stop_refresh.set()
-                    break
-                self.chat.send_message(message)
-                live.update(self.render())
+            try:
+                while True:
+                    with refresh_lock:
+                        pause_refresh.set()
+                    try:
+                        message = self.console.input(
+                            "[bold cyan]›[/bold cyan] "
+                        )
+                    finally:
+                        with refresh_lock:
+                            pause_refresh.clear()
+
+                    if message.strip().lower() in {"quit", "exit"}:
+                        break
+                    self.chat.send_message(message)
+            finally:
+                stop_refresh.set()
+                refresh_thread.join()
