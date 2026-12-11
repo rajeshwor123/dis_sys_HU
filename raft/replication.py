@@ -3,7 +3,12 @@ import grpc
 
 from communication import raft_pb2
 from raft.state import NodeRole
-
+"""
+The leader replicates its logs to the followers.
+Also keeps track of what index peers are at.
+It also follows the peer responses to keep track.
+Happens every time a message is sent and every heartbeat.
+"""
 class ReplicationManager:
     def __init__(self, state, log_store, network):
         self.state = state

@@ -2,6 +2,9 @@ import sqlite3
 import threading
 from raft.log_entry import LogEntry
 
+"""
+Used for creating persistant storage in sqlite3 for the node.
+"""
 class LogStore:
     def __init__(self, database_path):
         self.connection = sqlite3.connect(database_path, check_same_thread=False)

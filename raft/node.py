@@ -13,17 +13,15 @@ class RaftNode:
         network,
         min_timeout=1, 
         max_timeout=5,
-        peers = None,
         log_store = None,
         req_timeout=1.0):
 
+        """
+        accessing the peers from the raft 
+        networks as opposed to passing the peers list directly
+        """
         self.state = RaftState(
             node_id = node_id,
-            # accessing the peers from the raft 
-            # networks as opposed to passing the peers list directly
-
-            # TODO: design the raft network later such that creating node 
-            #   automatically adds it the peer list
             peers = list(network.peers.keys())
         )
         self.log_store = log_store
@@ -46,40 +44,37 @@ class RaftNode:
 
         self.vote_request_handler = VoteRequest(self)
 
-        # a node owns it's own election procedure
+        """
+        a node owns it's own election procedure
+        """
         self.election = Election(self, 
                         peers = network.peers, 
                         stubs = network.stubs,
                         req_timeout=req_timeout,
                         )
-        
-        # this is for handling the election timeout election start function
+        """
+        this is for handling the election timeout election start function
+        """
         self.loop = asyncio.get_running_loop()
 
-        # on creation, node also defines it's election timer
-        # but the timer doesn't begin just yet because 
-        # we might want to first create all the nodes and then start them at once
+        """
+        on creation, node also defines it's election timer
+        but the timer doesn't begin just yet because 
+        we might want to first create all the nodes and then start them at once
+
+        election timeout will be choosen randomly between following range
+        """
         self.election_timer = ElectionTimer(
             on_timeout=self._handle_election_timeout,
-
-            # election timeout will be choosen randomly between following range
             min_timeout=min_timeout, 
             max_timeout=max_timeout
         )
-        """ if node_id == "node1":
-            self.state.role = NodeRole.LEADER
-            self.state.current_term = 1
-            self.state.leader_id = "node1"
-        else:
-            self.state.role = NodeRole.FOLLOWER
-            self.state.current_term = 1
-            self.state.leader_id = "node1"
-
-        if self.state.role == NodeRole.LEADER:
-            self.state.initialize_leader_state(
-                self.log_store.get_last_index()
-            ) """
-
+    
+    """
+    Checks to see if the new entry has correct term and index.
+    Handles changes in leadership.
+    Checks if logs match.
+    """
     def handle_append_entries(self, request):
         if request.term < self.state.current_term:
             return False, self.log_store.get_last_index()
@@ -133,6 +128,9 @@ class RaftNode:
 
         return True, last_index
 
+    """
+    Checks if node is leader and replicates messages to other nodes if so.
+    """
     async def append_message(self, command_json):
         if (
             self.state.role != NodeRole.LEADER
@@ -228,10 +226,11 @@ class RaftNode:
         """
         if self.state.role == NodeRole.LEADER:
             return
-
-        # The timer thread doesn't wait for the election to complete before it starts counting again
-        # stop new election being started before old one isn't finished
-        # also set some timeout in election request to prevent forever wait
+        """
+        The timer thread doesn't wait for the election to complete before it starts counting again
+        stop new election being started before old one isn't finished
+        also set some timeout in election request to prevent forever wait
+        """
         if self.state.election_in_progress:
             return
 

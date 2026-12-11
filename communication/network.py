@@ -4,7 +4,9 @@ import threading
 
 from communication import raft_pb2, raft_pb2_grpc
 
-
+"""
+Creates grpc network that connects to other nodes and sends messages with grpc.
+"""
 class RaftNetwork:
     def __init__(self, peers):
         self.peers = peers

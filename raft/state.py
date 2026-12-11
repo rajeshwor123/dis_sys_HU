@@ -1,11 +1,18 @@
 from dataclasses import dataclass, field
 from enum import Enum
-
+"""
+Defines the roles inside raft.
+"""
 class NodeRole(Enum):
     FOLLOWER = "follower"
     CANDIDATE = "candidate"
     LEADER = "leader"
 
+"""
+Keeps track of node states.
+Facilitaes changes in states.
+Tracks the log replication progress.
+"""
 @dataclass
 class RaftState:
     node_id: str
