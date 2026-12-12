@@ -22,7 +22,7 @@ class Heartbeat:
 
     async def _run(self):
         """Send heartbeat and replication messages to all peers
-        If there is messages to replicate, send an empty heartbeat
+        If there is no messages to replicate, send an empty heartbeat
         """
         while self.state.role == NodeRole.LEADER:
             if self.replication is not None:
