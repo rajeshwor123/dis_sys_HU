@@ -7,7 +7,9 @@ class VoteRequest:
         self.node = node
     
     def handle_vote_request(self, request: raft_pb2.VoteRequest):
-
+        """
+        Handel incomming vote request from peers
+        """
         # Reject requests from candidates with an older term
         if request.term < self.node.state.current_term:
             # return the vote decision as grpc vote response payload defined in proto
@@ -49,9 +51,9 @@ class VoteRequest:
             )
 
         # Grant a vote if we havent already for this current term.
-        # The rule one vote per candidate per term not one vote per term
-        # which means if our vote never reached to the candidate and they comeback again asking for vote
-        # we give vote them again
+        # The rule: one vote per candidate per term not one vote per term
+        # which means if our vote never reached to the candidate and they comeback 
+        # again asking for vote we vote them again
         if (
             self.node.state.voted_for is None
             or self.node.state.voted_for == request.candidate_id
@@ -61,10 +63,10 @@ class VoteRequest:
             # this prevents multiple nodes racing to do the election
             self.node.timer_reset()
 
-            print(
-                f"Node {self.node.state.node_id} granted its vote "
-                f"to Node {request.candidate_id} for term {request.term}"
-            )
+            # print(
+            #     f"Node {self.node.state.node_id} granted its vote "
+            #     f"to Node {request.candidate_id} for term {request.term}"
+            # )
 
             return raft_pb2.VoteResponse(
                 term=self.node.state.current_term,
@@ -73,10 +75,10 @@ class VoteRequest:
 
         else:
             # Reject requests from different candidates if we already voted
-            print(
-                f"Node {self.node.state.node_id} rejected the vote request "
-                f"from Node {request.candidate_id}"
-            )
+            # print(
+            #     f"Node {self.node.state.node_id} rejected the vote request "
+            #     f"from Node {request.candidate_id}"
+            # )
 
             return raft_pb2.VoteResponse(
                 term=self.node.state.current_term,

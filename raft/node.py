@@ -8,6 +8,9 @@ from raft.heartbeat import Heartbeat
 from raft.replication import ReplicationManager
 
 class RaftNode:
+    """
+    Raft node class
+    """
     def __init__(self,
         node_id,
         network,
@@ -16,15 +19,13 @@ class RaftNode:
         log_store = None,
         req_timeout=1.0):
 
-        """
-        accessing the peers from the raft 
-        networks as opposed to passing the peers list directly
-        """
+        # RaftState class stores different states of a node
         self.state = RaftState(
             node_id = node_id,
             peers = list(network.peers.keys())
         )
         self.log_store = log_store
+        
         if self.log_store is not None:
             current_term, voted_for = self.log_store.get_raft_state()
             last_log_term = self.log_store.get_last_term()
@@ -40,32 +41,21 @@ class RaftNode:
             if log_store is not None
             else None
         )
-        self.heartbeat = Heartbeat(self.state, self.replication)
 
+        self.heartbeat = Heartbeat(self.state, self.replication)
         self.vote_request_handler = VoteRequest(self)
 
-        """
-        a node owns it's own election procedure
-        """
         self.election = Election(self, 
                         peers = network.peers, 
                         stubs = network.stubs,
                         req_timeout=req_timeout,
                         )
-        """
-        this is for handling the election timeout election start function
-        """
+
+        # this is for handling the election timeout election start function
         self.loop = asyncio.get_running_loop()
-
-        """
-        on creation, node also defines it's election timer
-        but the timer doesn't begin just yet because 
-        we might want to first create all the nodes and then start them at once
-
-        election timeout will be choosen randomly between following range
-        """
         self.election_timer = ElectionTimer(
             on_timeout=self._handle_election_timeout,
+            # election timeout will be choosen between following range
             min_timeout=min_timeout, 
             max_timeout=max_timeout
         )
@@ -202,12 +192,11 @@ class RaftNode:
 
     def timer_stop(self):
         """
-        stop the node this function will only be used when the 
-        node is getting decomissioned
+        stop the node this 
+        function will only be used when the node is getting decomissioned
+        to kill any background threads.
 
-        need to kill any background threds then other wise in normal 
-        operation a node only resets, there is no need 
-        for the counter to ever stop.
+        In normal operations, timer doesn't need to stop, it only resets.
         """
         self.election_timer.stop()
 
@@ -217,32 +206,31 @@ class RaftNode:
 
     def _handle_election_timeout(self):
         """
-        the function the timer thred needs to execute when the time runs out
+        This function is executed when the time runs out.
 
-        This looks a little complicated because start_election is asynchronous operation
-        because grpc responses takes time but timer function _run() that calls this handle 
-        runs in a seprate thread, so when the async function gets called from a seprate thread
-        it doesn't run but creates a corouutine object.
+        start_election is asynchronous operation but timer function _run() 
+        that calls this handle runs on a separate thread. When the async 
+        function gets called from a seprate thread it doesn't run but creates 
+        a corouutine object which doesn't run automatically.
         """
+        # If the node is already a leader ignore timeout
         if self.state.role == NodeRole.LEADER:
             return
-        """
-        The timer thread doesn't wait for the election to complete before it starts counting again
-        stop new election being started before old one isn't finished
-        also set some timeout in election request to prevent forever wait
-        """
+
+        # timer nerver stops, so if timeout happens during a election, ignore it.
         if self.state.election_in_progress:
             return
 
         self.state.election_in_progress = True
 
+        # Run the start election when the time runs out
         coroutine = self.election.start_election()
         try:
             future = asyncio.run_coroutine_threadsafe(coroutine, self.loop)
         except RuntimeError as error:
             coroutine.close()
             self.state.election_in_progress = False
-            print(f"Could not schedule election: {error}")
+            # print(f"Could not schedule election: {error}")
             return
 
         future.add_done_callback(self._handle_election_result)
@@ -255,9 +243,9 @@ class RaftNode:
         error = future.exception()
         if error is not None:
             self.state.election_in_progress = False
-            print(
-                f"Node {self.state.node_id} election failed: {error!r}"
-            )
+            # print(
+            #     f"Node {self.state.node_id} election failed: {error!r}"
+            # )
     
     def handle_vote_request(self, request):
         """
