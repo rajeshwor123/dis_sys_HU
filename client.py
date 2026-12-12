@@ -11,8 +11,8 @@ from raft.log_store import LogStore
 from raft.node import RaftNode
 
 
-def get_node_address(node_name: str) -> tuple[str, int]:
-    """Fetch IP address from config.toml"""
+def get_node_address(node_name) -> tuple[str, int]:
+    """Fetch local node IP address from config.toml"""
     config_path = Path(__file__).resolve().with_name("config.toml")
 
     with config_path.open("rb") as config_file:
@@ -22,7 +22,7 @@ def get_node_address(node_name: str) -> tuple[str, int]:
     return node_config["host"].strip(), int(node_config["port"])
 
 
-def get_peer_addresses(node_name: str) -> dict[str, str]:
+def get_peer_addresses(node_name) -> dict[str, str]:
     """Fetch peers IP addresses from config.toml"""
     peers = {}
 
@@ -35,6 +35,9 @@ def get_peer_addresses(node_name: str) -> dict[str, str]:
 
 
 async def main():
+    """Start the local client and server, connect to peers, and run the user interface
+    asyncio tasks manage the local server, peer-network connections, and UI updates
+    """
     node_name = sys.argv[1].upper()
     local_ip, local_port = get_node_address(node_name)
     peers = get_peer_addresses(node_name)

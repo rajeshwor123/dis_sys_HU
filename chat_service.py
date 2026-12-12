@@ -1,9 +1,9 @@
 import json
 import grpc
 
-
 class ChatService:
     def __init__(self, log_store, raft_node, peers, network):
+        """Initialize the chat service"""
         self.log_store = log_store
         self.raft_node = raft_node
         self.peers = peers
@@ -11,9 +11,11 @@ class ChatService:
         self.loop = None
 
     def set_loop(self, loop):
+        """Set the event loop: for scheduling message submissions"""
         self.loop = loop
 
     def get_users(self):
+        """Return the local node and peer connection status"""
         users = [
             {
                 "id": self.raft_node.state.node_id,
@@ -34,6 +36,7 @@ class ChatService:
         return users
 
     def get_messages(self):
+        """Fetch chat messages from the database"""
         messages = []
         commit_index = self.raft_node.state.commit_index
         for entry in self.log_store.get_from(1):
@@ -52,15 +55,16 @@ class ChatService:
                 })
         return messages
 
-    def send_message(self, content):
-        content = content.strip()
-        if not content or self.loop is None:
+    def send_message(self, message):
+        """Schedule a message for submission"""
+        message = message.strip()
+        if not message:
             return
 
         command = json.dumps({
             "type": "chat",
             "sender": self.raft_node.state.node_id,
-            "content": content,
+            "content": message,
         })
         self.loop.call_soon_threadsafe(
             lambda: self.loop.create_task(
@@ -68,15 +72,16 @@ class ChatService:
             )
         )
 
-    async def _submit_message(self, command):
-        if await self.raft_node.append_message(command):
+    async def _submit_message(self, message):
+        """Submit a chat command if leader node, otherwise forward it"""
+        if await self.raft_node.append_message(message):
             return True
 
         for peer_id in self.peers:
             try:
                 response = await self.network.send_chat_message(
                     peer_id,
-                    command,
+                    message,
                 )
             except grpc.aio.AioRpcError as error:
                 if error.code() not in {
@@ -88,5 +93,4 @@ class ChatService:
 
             if response.accepted:
                 return True
-
         return False

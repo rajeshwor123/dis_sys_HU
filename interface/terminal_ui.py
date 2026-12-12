@@ -10,11 +10,15 @@ import threading
 
 
 class TerminalUI:
+    """Render the chat user interface"""
+
     def __init__(self, chat_service):
+        """Init the terminal"""
         self.chat = chat_service
         self.console = Console()
 
     def render_users(self):
+        """Vizualise the peers status"""
         table = Table(
             show_header=False,
             box=None,
@@ -26,11 +30,11 @@ class TerminalUI:
         table.add_column("Status", justify="right")
 
         for user in self.chat.get_users():
-            if user["status"] == "ONLINE":
-                status = "[bold green]● Online[/bold green]"
-            else:
-                status = "[bold red]● Offline[/bold red]"
-
+            status = (
+                "[bold green]● Online[/bold green]"
+                if user["status"] == "ONLINE"
+                else "[bold red]● Offline[/bold red]"
+            )
             table.add_row(
                 f"[bold white]Node {user['id']}[/bold white]",
                 status,
@@ -43,27 +47,18 @@ class TerminalUI:
         )
 
     def render_chat(self):
+        """Display the chat window last 8 messages"""
         output = Text()
         messages = self.chat.get_messages()
         local_node_id = self.chat.raft_node.state.node_id
 
         for message in messages[-8:]:
             sender = message["sender"]
-            content = message["content"]
-
-            if sender == local_node_id:
-                output.append(
-                    "  You\n",
-                    style="bold cyan",
-                )
-            else:
-                output.append(
-                    f"  Node {sender}\n",
-                    style="bold green",
-                )
-
+            sender_label = "You" if sender == local_node_id else f"Node {sender}"
+            sender_style = "bold cyan" if sender == local_node_id else "bold green"
+            output.append(f"  {sender_label}\n", style=sender_style)
             output.append(
-                f"  {content}\n\n",
+                f"  {message['content']}\n\n",
                 style="white",
             )
 
@@ -75,6 +70,7 @@ class TerminalUI:
         )
 
     def render_cluster_status(self):
+        """Display the leader & term status"""
         state = self.chat.raft_node.state
         leader = f"Node {state.leader_id}" if state.leader_id else "Unknown"
         status = Text()
@@ -90,6 +86,7 @@ class TerminalUI:
         )
 
     def render(self):
+        """Create the vertical layout"""
         layout = Layout()
         layout.split_column(
             Layout(
@@ -100,14 +97,12 @@ class TerminalUI:
             Layout(name="main"),
         )
         layout["main"].split_row(
-
             Layout(
                 self.render_users(),
                 name="users",
                 ratio=1,
                 minimum_size=20,
             ),
-
             Layout(
                 self.render_chat(),
                 name="chat",
@@ -116,8 +111,8 @@ class TerminalUI:
         )
         return layout
 
-
     def run(self):
+        """Run the UI & refresh it periodically"""
         with Live(
             self.render(),
             console=self.console,
@@ -128,6 +123,7 @@ class TerminalUI:
             stop_refresh = threading.Event()
 
             def refresh_live_view():
+                """Refresh the display"""
                 while not stop_refresh.is_set():
                     live.update(self.render(), refresh=True)
                     stop_refresh.wait(0.25)
@@ -144,7 +140,7 @@ class TerminalUI:
                     message = self.console.input(
                         "[bold cyan]›[/bold cyan] "
                     )
-                    if message.strip().lower() in {"quit", "exit"}:
+                    if message.strip().lower() in {"exit"}:
                         break
                     self.chat.send_message(message)
             finally:
