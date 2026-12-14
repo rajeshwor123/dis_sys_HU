@@ -47,7 +47,7 @@ python client.py A
 
 Open a separate terminal for each node and run `python client.py B` and `python client.py C`.
 
-Type a message and press Enter to send it. Enter `exit` to stop a node. Keep an odd number of nodes, such as 3 or 5, for reliable leader election.
+Type a message and press Enter to send it. Enter `exit` to stop a node.
 
 ## Adding new nodes
 
