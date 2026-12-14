@@ -12,7 +12,6 @@ A terminal chat application that uses a Raft cluster to replicate messages betwe
 From the project root:
 
 ```powershell
-cd dis_sys_HU
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
