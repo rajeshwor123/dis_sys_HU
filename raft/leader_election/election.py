@@ -38,11 +38,6 @@ class Election:
         # Count our own vote.
         votes_received = 1
 
-        # print(
-        #     f"Node {self.node.state.node_id} started an election "
-        #     f"for term {self.node.state.current_term}"
-        # )
-
         # using grpc generated module create request payload
         # the structure of the request payload is written in the proto file
         last_log_index = (
@@ -77,7 +72,6 @@ class Election:
                 )
 
             except grpc.aio.AioRpcError as error:
-                # print(f"RequestVote to {target_id} failed: {error.code()}")
                 continue
 
             if response.term > self.node.state.current_term:
@@ -86,10 +80,6 @@ class Election:
                 self.node.state.become_follower(response.term)
                 self.node.persist_raft_state()
 
-                # print(
-                #     f"Node {self.node.state.node_id} discovered a higher term. "
-                #     "Stepping down to FOLLOWER.\n\n"
-                # )
                 return
 
             if (
@@ -116,11 +106,6 @@ class Election:
             # Become leader after receiving a majority.
             self.node.state.initialize_leader_state(last_log_index)
             self.node.start_heartbeats()
-
-            # print(
-            #     f"Node {self.node.state.node_id} became LEADER "
-            #     f"for term {self.node.state.current_term} \n\n"
-            # )
 
         self.node.state.election_in_progress = False
         return

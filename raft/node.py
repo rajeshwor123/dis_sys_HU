@@ -230,7 +230,6 @@ class RaftNode:
         except RuntimeError as error:
             coroutine.close()
             self.state.election_in_progress = False
-            # print(f"Could not schedule election: {error}")
             return
 
         future.add_done_callback(self._handle_election_result)
@@ -243,10 +242,7 @@ class RaftNode:
         error = future.exception()
         if error is not None:
             self.state.election_in_progress = False
-            # print(
-            #     f"Node {self.state.node_id} election failed: {error!r}"
-            # )
-    
+
     def handle_vote_request(self, request):
         """
         The node receives a vote request payload
