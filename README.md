@@ -20,7 +20,7 @@ python -m pip install -r requirements.txt
 
 ## Configuration
 
-Node addresses are stored in [dis_sys_HU/config.toml](dis_sys_HU/config.toml).
+Node addresses are stored in [config.toml](config.toml).
 
 The default configuration starts three nodes on the local computer:
 
