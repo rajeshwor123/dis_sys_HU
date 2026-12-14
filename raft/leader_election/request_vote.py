@@ -63,11 +63,6 @@ class VoteRequest:
             # this prevents multiple nodes racing to do the election
             self.node.timer_reset()
 
-            # print(
-            #     f"Node {self.node.state.node_id} granted its vote "
-            #     f"to Node {request.candidate_id} for term {request.term}"
-            # )
-
             return raft_pb2.VoteResponse(
                 term=self.node.state.current_term,
                 vote_granted=True
@@ -75,11 +70,6 @@ class VoteRequest:
 
         else:
             # Reject requests from different candidates if we already voted
-            # print(
-            #     f"Node {self.node.state.node_id} rejected the vote request "
-            #     f"from Node {request.candidate_id}"
-            # )
-
             return raft_pb2.VoteResponse(
                 term=self.node.state.current_term,
                 vote_granted=False
