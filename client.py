@@ -24,15 +24,17 @@ def get_node_address(node_name) -> tuple[str, int]:
 
 def get_peer_addresses(node_name) -> dict[str, str]:
     """Fetch peers IP addresses from config.toml"""
-    peers = {}
+    config_path = Path(__file__).resolve().with_name("config.toml")
 
-    for name in ("A", "B", "C"):
-        if name != node_name.upper():
-            ip, port = get_node_address(name)
-            peers[name] = f"{ip}:{port}"
+    with config_path.open("rb") as config_file:
+        config = tomllib.load(config_file)
 
-    return peers
-
+    local_node = node_name.upper()
+    return {
+        name: f"{peer['host'].strip()}:{int(peer['port'])}"
+        for name, peer in config["peers"].items()
+        if name.upper() != local_node
+    }
 
 async def main():
     """Start the local client and server, connect to peers, and run the user interface
